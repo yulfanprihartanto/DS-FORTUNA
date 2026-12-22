@@ -3093,6 +3093,7 @@
     #euAgents td.eu-w-ort, #euAgents td.eu-w-ort2 { color: #1e0a4a; }
     #euAgents tr.eu-total td { color: #fff !important; }
     #euAgents tr.eu-total td.ct-key { color: #3b1100 !important; }
+    label:has(> #plVoF), label:has(> #pdVoF), label:has(> #pnVoF) { display: none !important; }
     .cd-box { margin: 12px 0; } .cd-box textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px 14px; font: inherit; resize: vertical; }
     .cd-act { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; } .cd-clear { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 700; cursor: pointer; }
     #cdOut .table-wrap { overflow: auto; max-height: 70vh; } #cdMiss { margin: 6px 0; color: #b91c1c; }
@@ -3322,7 +3323,7 @@
         <div class="cmp-grid3">
           <div class="cmp-panel"><h3>Revenue vs Target</h3><p>Batang terang = revenue, batang redup = target periode terpilih.</p><div class="cmp-chart"><canvas id="cmpTargetChart"></canvas></div></div>
           <div class="cmp-panel"><h3>Balapan Harian</h3><p>Revenue kumulatif per hari kerja pada minggu terbaru yang dipilih.</p><div class="cmp-chart"><canvas id="cmpRaceChart"></canvas></div></div>
-          <div class="cmp-panel"><h3>Tren Mingguan</h3><p>Revenue per minggu, 8 minggu terakhir.</p><div class="cmp-chart"><canvas id="cmpTrendChart"></canvas></div></div>
+          <div class="cmp-panel"><h3>Tren Mingguan</h3><p id="cmpTrendNote">Revenue per minggu, 8 minggu terakhir.</p><div class="cmp-chart"><canvas id="cmpTrendChart"></canvas></div></div>
         </div>
         <div class="cmp-panel">
           <h3>Matriks Perbandingan</h3>
@@ -3559,13 +3560,10 @@
           <div class="panel-head"><h2>Daftar Kontak</h2><span class="note" id="euCount"></span></div>
         </div>
         <div class="ct-block">
-          <div class="panel-head"><h2>Voucher Owner</h2><span class="note" id="euCountVO"></span></div>
+          <div class="panel-head"><h2>Semua Kontak</h2><span class="note" id="euCountVO"></span></div>
           <div id="euTableVO"></div>
         </div>
-        <div class="ct-block">
-          <div class="panel-head"><h2>Non Voucher Owner</h2><span class="note" id="euCountNon"></span></div>
-          <div id="euTableNon"></div>
-        </div>
+        <div id="euTableNon" style="display:none"></div><span id="euCountNon" style="display:none"></span>
       </section>
     </section>
 
@@ -7495,7 +7493,7 @@
     };
     function cmpLoadTarget() {
       const week = cmpIsoWeek(cmpTodayKey());
-      const from = Math.max(1, week - 6);
+      const from = Math.max(1, week - 30); /* ±7 bulan ke belakang untuk filter Bulan */
       const query = `select A,B,E,F,G,I where A >= ${from} and B is not null`;
       const script = document.createElement("script");
       script.src = `https://docs.google.com/spreadsheets/d/${CMP_ACHIEVE_ID}/gviz/tq?sheet=Target&headers=0&tqx=out:json;responseHandler:handleCmpTargetData&tq=${encodeURIComponent(query)}`;
@@ -7601,6 +7599,25 @@
     }
 
     /* ---------- perhitungan ---------- */
+    /* ---------- filter bulan: minggu ISO dimasukkan ke bulan tempat hari Kamis-nya jatuh ---------- */
+    const CMP_MON = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    function cmpWeekThursday(m) {
+      const [y, mo, d] = m.min.split("-").map(Number);
+      const t = new Date(Date.UTC(y, mo - 1, d));
+      t.setUTCDate(t.getUTCDate() + (4 - cmpDow(m.min)));
+      return t;
+    }
+    function cmpMonthKey(m) { const t = cmpWeekThursday(m); return `${t.getUTCFullYear()}-${cmpPad(t.getUTCMonth() + 1)}`; }
+    function cmpMonthList(meta) {
+      const map = new Map();
+      meta.weeks.forEach((m) => { const k = cmpMonthKey(m); if (!map.has(k)) map.set(k, []); map.get(k).push(m.w); });
+      return [...map.entries()].map(([key, weeks]) => ({ key, weeks, label: CMP_MON[Number(key.slice(5)) - 1] })).slice(-6);
+    }
+    function cmpWeeksBack(meta, n) {
+      const [y, mo, d] = meta.last.split("-").map(Number);
+      const cut = new Date(Date.UTC(y, mo - 1 - n, d));
+      return meta.weeks.filter((m) => cmpWeekThursday(m) > cut).map((m) => m.w);
+    }
     function cmpMeta(rows) {
       const map = new Map();
       let last = "";
@@ -7766,6 +7783,12 @@
       html += `<div class="cmp-group"><span>Layer</span>${chip("layer", "LAYER 1", "Layer 1", cmpState.layer === "LAYER 1")}${chip("layer", "LAYER 2", "Layer 2", cmpState.layer === "LAYER 2")}${chip("layer", "L12", "L1 + L2", cmpState.layer === "L12")}</div>`;
       html += `<div class="cmp-group"><span>Nilai</span>${chip("basis", "rev", "Revenue (amount)", cmpState.basis === "rev")}${res.source.adjusted ? chip("basis", "gross", "Gross", cmpState.basis === "gross") : ""}</div>`;
       html += `<div class="cmp-group"><span>Minggu</span>${weeks.map((m) => chip("week", m.w, `W${m.w}`, cmpState.weeks.includes(m.w))).join("")}${chip("wk-latest", "1", "Terbaru", false)}${chip("wk-4", "4", "4 minggu", false)}</div>`;
+      {
+        const months = cmpMonthList(res.meta);
+        const sel = new Set(cmpState.weeks);
+        const monOn = (m) => m.weeks.every((w) => sel.has(w));
+        html += `<div class="cmp-group"><span>Bulan</span>${months.map((m) => chip("mon", m.key, m.label, monOn(m))).join("")}${[1, 2, 3, 6].map((n) => { const ws = cmpWeeksBack(res.meta, n); return chip("mon-n", n, `${n} bln terakhir`, ws.length > 0 && ws.length === sel.size && ws.every((w) => sel.has(w))); }).join("")}</div>`;
+      }
       if (cmpState.mode === "coach") {
         const spvs = [...new Set(res.source.rows.map((r) => cmpAttr(r)).filter((a) => CMP_LAYERS[cmpState.layer].includes(a.team)).map((a) => a.spv).filter(Boolean))].sort();
         html += `<div class="cmp-group"><span>SPV</span>${chip("spv", "ALL", "Semua", cmpState.spvScope === "ALL")}${spvs.map((s) => chip("spv", s, cmpShort(s), cmpKey(cmpState.spvScope) === cmpKey(s))).join("")}</div>`;
@@ -8039,8 +8062,11 @@
         },
         options: cmpAxisOptions({ yTick: money, tooltip: { label: (c) => `${c.dataset.label}: ${cmpMoney(c.parsed.y)}` } })
       });
-      /* tren mingguan */
-      const weeks = res.meta.weeks.slice(-8);
+      /* tren mingguan (8 minggu terakhir; melebar sampai minggu terpilih paling awal bila filter Bulan dipakai) */
+      const minSel = res.selected.length ? Math.min(...res.selected) : null;
+      const startIdx = minSel == null ? -1 : res.meta.weeks.findIndex((m) => m.w === minSel);
+      const weeks = startIdx >= 0 && res.meta.weeks.length - startIdx > 8 ? res.meta.weeks.slice(startIdx) : res.meta.weeks.slice(-8);
+      { const note = document.getElementById("cmpTrendNote"); if (note) note.textContent = weeks.length > 8 ? `Revenue per minggu, ${weeks.length} minggu (mengikuti filter Bulan).` : "Revenue per minggu, 8 minggu terakhir."; }
       const trend = new Map();
       const teams = CMP_LAYERS[cmpState.layer];
       const keys = new Set(E.map((e) => e.key));
@@ -8128,7 +8154,7 @@
       document.getElementById("cmpTopAgents").innerHTML = cmpAgentsHtml(res);
       document.getElementById("cmpWatch").innerHTML = cmpWatchHtml(res);
       document.getElementById("cmpInsights").innerHTML = cmpInsightsHtml(res);
-      document.getElementById("cmpSubtitle").textContent = `${cmpState.mode === "spv" ? "SPV vs SPV" : "Coach vs Coach"} · ${CMP_LAYERS[cmpState.layer].map((l) => l.replace("LAYER ", "Layer ")).join(" + ")} · ${res.selected.map((w) => `W${w}`).join(", ")} · revenue = amount (kolom P)`;
+      document.getElementById("cmpSubtitle").textContent = `${cmpState.mode === "spv" ? "SPV vs SPV" : "Coach vs Coach"} · ${CMP_LAYERS[cmpState.layer].map((l) => l.replace("LAYER ", "Layer ")).join(" + ")} · ${res.selected.length > 6 ? `W${Math.min(...res.selected)}–W${Math.max(...res.selected)} (${res.selected.length} minggu)` : res.selected.map((w) => `W${w}`).join(", ")} · revenue = amount (kolom P)`;
       cmpDrawCharts(res);
     }
     function cmpInit() {
@@ -8149,6 +8175,18 @@
           const i = cmpState.weeks.indexOf(w);
           if (i >= 0) { if (cmpState.weeks.length > 1) cmpState.weeks.splice(i, 1); }
           else cmpState.weeks.push(w);
+        } else if (act === "mon") {
+          const meta = cmpMeta(cmpSourceInfo().rows);
+          const m = cmpMonthList(meta).find((x) => x.key === val);
+          if (m) {
+            const allOn = m.weeks.every((w) => cmpState.weeks.includes(w));
+            if (allOn) { const rest = cmpState.weeks.filter((w) => !m.weeks.includes(w)); if (rest.length) cmpState.weeks = rest; }
+            else cmpState.weeks = [...new Set(cmpState.weeks.concat(m.weeks))];
+          }
+        } else if (act === "mon-n") {
+          const meta = cmpMeta(cmpSourceInfo().rows);
+          const ws = cmpWeeksBack(meta, Number(val));
+          if (ws.length) cmpState.weeks = ws;
         } else if (act === "wk-latest") cmpState.weeks = [];
         else if (act === "wk-4") {
           const meta = cmpMeta(cmpSourceInfo().rows);
@@ -9245,12 +9283,12 @@
       document.getElementById("euCount").textContent = `${number.format(list.length)} kontak sesuai filter · klik nama agent untuk membuka user-nya`;
       const prio = { none: 0, once: 1, noconn: 2, conn: 3, nonum: 4 };
       const section = (isVO, boxId, countId) => {
-        const part = list.filter((u) => (u.cat === "Voucher Owner") === isVO);
+        const part = list; /* tanpa pemisahan VO / Non VO */
         document.getElementById(countId).textContent = `${number.format(part.length)} kontak`;
         const groups = new Map(); part.forEach((u) => { if (!groups.has(u.agent)) groups.set(u.agent, []); groups.get(u.agent).push(u); });
         const arr = [...groups.entries()].map(([a, us]) => ({ a, us: us.slice().sort((x, y) => prio[x.status] - prio[y.status] || x.name.localeCompare(y.name)) })).sort((x, y) => (cnt(y.us, "none") + cnt(y.us, "once")) - (cnt(x.us, "none") + cnt(x.us, "once")) || y.us.length - x.us.length);
         const body = arr.map(({ a, us }) => {
-          const key = `${isVO ? "vo" : "non"}|${a}`; const open = euOpen.has(key);
+          const key = `all|${a}`; const open = euOpen.has(key);
           const n = us.length, none = cnt(us, "none"), once = cnt(us, "once"), noconn = cnt(us, "noconn"), conn = cnt(us, "conn"), wS = us.filter((u) => u.who === "sis").length, wO = us.filter((u) => u.who === "ort").length, wB = us.filter((u) => u.who === "both").length, wL = us.filter((u) => u.who === "lain").length;
           const rd = (role) => us.reduce((t, u) => t + u.calls.filter((x) => x.role === role).reduce((t2, x) => t2 + x.dial, 0), 0);
           const dcell = (v) => `<td class="eu-tcell"><b>${v}×</b> <small>total dial</small></td>`;
@@ -9262,7 +9300,6 @@
         document.getElementById(boxId).innerHTML = `<div class="table-wrap ct-wrap"><table class="ct-table eu-table"><thead><tr><th class="ct-first">Agent / User</th><th>No Siswa</th><th>No Ortu</th><th>Nomor lain</th><th>Total dial</th><th>Terh. siswa saja</th><th>Terh. ortu saja</th><th>Terh. keduanya</th><th class="ct-key">Terhubung</th><th class="ct-key">% terhubung / Status</th></tr></thead><tbody>${body || `<tr><td colspan="10" class="empty">Tidak ada kontak sesuai filter.</td></tr>`}</tbody></table></div>`;
       };
       section(true, "euTableVO", "euCountVO");
-      section(false, "euTableNon", "euCountNon");
     }
     /* ---- penulis file .xlsx sederhana (tanpa library luar) ---- */
     const XLSX_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -9339,8 +9376,8 @@
       euModalList = list;
       const all = euModalAgent === "*";
       const shown = list.slice(0, 500);
-      const rows = shown.map((u) => `<tr><td class="eu-m-name"><b>${escapeHtml(u.name)}</b>${u.kelas ? ` <small>kelas ${escapeHtml(u.kelas)}</small>` : ""}${[all ? u.agent : "", u.ortuName ? "Ortu: " + u.ortuName : "", u.sma, u.kota, u.assign ? "assign " + u.assign : ""].filter(Boolean).map((t) => `<br><small>${escapeHtml(t)}</small>`).join("")}</td><td><span class="eu-m-cat ${u.cat === "Voucher Owner" ? "vo" : "non"}">${u.cat === "Voucher Owner" ? "VO" : "Non VO"}</span></td><td>${euRoleCell(u, "Siswa")}</td><td>${euRoleCell(u, "Ortu")}</td><td>${euRoleCell(u, "Lain")}</td><td><span class="ct-pill ${EU_STATUS[u.status].c}">${EU_STATUS[u.status].t}</span></td></tr>`).join("");
-      document.getElementById("euMBody").innerHTML = `<table class="ct-table eu-table"><thead><tr><th class="ct-first">User</th><th>Kategori</th><th>No Siswa</th><th>No Ortu</th><th>Nomor lain</th><th>Status</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">Tidak ada user sesuai filter.</td></tr>`}</tbody></table>${list.length > shown.length ? `<div class="eu-foot">Menampilkan ${shown.length} dari ${list.length} user. Export Excel untuk daftar lengkap.</div>` : ""}`;
+      const rows = shown.map((u) => `<tr><td class="eu-m-name"><b>${escapeHtml(u.name)}</b>${u.kelas ? ` <small>kelas ${escapeHtml(u.kelas)}</small>` : ""}${[all ? u.agent : "", u.ortuName ? "Ortu: " + u.ortuName : "", u.sma, u.kota, u.assign ? "assign " + u.assign : ""].filter(Boolean).map((t) => `<br><small>${escapeHtml(t)}</small>`).join("")}</td><td>${euRoleCell(u, "Siswa")}</td><td>${euRoleCell(u, "Ortu")}</td><td>${euRoleCell(u, "Lain")}</td><td><span class="ct-pill ${EU_STATUS[u.status].c}">${EU_STATUS[u.status].t}</span></td></tr>`).join("");
+      document.getElementById("euMBody").innerHTML = `<table class="ct-table eu-table"><thead><tr><th class="ct-first">User</th><th>No Siswa</th><th>No Ortu</th><th>Nomor lain</th><th>Status</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="empty">Tidak ada user sesuai filter.</td></tr>`}</tbody></table>${list.length > shown.length ? `<div class="eu-foot">Menampilkan ${shown.length} dari ${list.length} user. Export Excel untuk daftar lengkap.</div>` : ""}`;
       const c = document.getElementById("euMCount"); if (c) c.textContent = `${list.length} user` + (list.length !== euModalBase.length ? ` dari ${euModalBase.length}` : "");
     }
     function euOpenModal(agent, k) {
@@ -9351,7 +9388,7 @@
       let box = document.getElementById("euModal");
       if (!box) { box = document.createElement("div"); box.id = "euModal"; document.body.appendChild(box); }
       const stOpts = document.querySelector('.eu-f[data-f="status"]')?.innerHTML || "";
-      box.innerHTML = `<div class="eu-m-back" data-close="1"><div class="eu-m-card" role="dialog" aria-label="Daftar user"><div class="eu-m-head"><div><b>${escapeHtml(agent === "*" ? "Semua agent" : agent)}</b> · ${escapeHtml(EU_PRED_LABEL[k])} <span class="eu-m-count" id="euMCount"></span></div><div><button type="button" class="eu-export-list">Export Excel</button><button type="button" data-close="1">Tutup</button></div></div><div class="eu-m-filters"><label>Kategori leads<select class="eu-mf" data-mf="cat"><option value="">Semua (VO dan Non VO)</option><option value="Voucher Owner">Voucher Owner</option><option value="Non Voucher Owner">Non Voucher Owner</option></select></label><label>Status call / dial<select class="eu-mf" data-mf="status">${stOpts}</select></label><label>Cari nama user / ortu<input class="eu-mf" data-mf="q" type="search" placeholder="nama..."></label></div><div class="eu-m-body" id="euMBody"></div></div></div>`;
+      box.innerHTML = `<div class="eu-m-back" data-close="1"><div class="eu-m-card" role="dialog" aria-label="Daftar user"><div class="eu-m-head"><div><b>${escapeHtml(agent === "*" ? "Semua agent" : agent)}</b> · ${escapeHtml(EU_PRED_LABEL[k])} <span class="eu-m-count" id="euMCount"></span></div><div><button type="button" class="eu-export-list">Export Excel</button><button type="button" data-close="1">Tutup</button></div></div><div class="eu-m-filters"><label>Status call / dial<select class="eu-mf" data-mf="status">${stOpts}</select></label><label>Cari nama user / ortu<input class="eu-mf" data-mf="q" type="search" placeholder="nama..."></label></div><div class="eu-m-body" id="euMBody"></div></div></div>`;
       box.style.display = "block";
       euModalRender();
     }
@@ -9368,7 +9405,7 @@
     document.addEventListener("click", (e) => {
       if (e.target.closest && e.target.closest(".eu-export")) { euExport(); return; }
       const ta = e.target.closest && e.target.closest(".eu-toggle-all");
-      if (ta) { if (ta.dataset.open === "1") { euFiltered().forEach((u) => euOpen.add(`${u.cat === "Voucher Owner" ? "vo" : "non"}|${u.agent}`)); } else euOpen.clear(); renderExtendUser(); return; }
+      if (ta) { if (ta.dataset.open === "1") { euFiltered().forEach((u) => euOpen.add(`all|${u.agent}`)); } else euOpen.clear(); renderExtendUser(); return; }
       const sg = e.target.closest && e.target.closest("#euSeg button"); if (sg) { euAgView = sg.dataset.v; renderExtendUser(); return; }
       const par = e.target.closest && e.target.closest(".eu-parent, .eu-chiprow");
       if (par) { const k = par.dataset.key; if (euOpen.has(k)) euOpen.delete(k); else euOpen.add(k); renderExtendUser(); return; }
@@ -9769,7 +9806,8 @@
       const todayNum = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) / 864e5;
       const seenKey = new Set(); let all = [];
       euUsers.forEach((u) => { u.src = "extend user"; all.push(u); });
-      pl.nonvo.forEach((u) => all.push(u));
+      /* hanya kontak yang ada di tab extend user; baris NON VO dipakai bila emailnya juga ada di tab extend user (nomornya digabung) */
+      { const euMail = new Set(euUsers.map((u) => (u.email || "").toLowerCase()).filter(Boolean)); pl.nonvo.forEach((u) => { if (euMail.has((u.email || "").toLowerCase())) all.push(u); }); }
       /* tim Faizal: email yang ada di tab FAIZAL cukup satu baris; agent mengikuti tab itu, nomor dari baris ganda digabung */
       let fzMerged = 0;
       if (pl.fz && pl.fz.size) {
@@ -10085,11 +10123,11 @@
       const maxL = rows.reduce((m, r) => Math.max(m, pnSlots(r.u).lain.length), 0);
       const maxNB = rows.reduce((m, r) => Math.max(m, (r.u.nb || []).length), 0);
       const slotHead = (lb) => [lb, `Dial ${lb}`, `Dial 14 hari ${lb}`, `Angkat ${lb}`, `Status ${lb}`];
-      const head = ["Siswa", "Kelas", "Agent", "Leader Coach", "Tipe (VO / NON VO 1-3)", "Prio", "Kategori", "Status bayar", "Email User", "Tanggal assign", "Log activity", "Nomor baru dari sheet lain (jumlah)", "Talktime terlama (menit)", "Rekomendasi jam telepon", "Dasar rekomendasi"].concat(slotHead("No Siswa"), slotHead("No Ortu"), ...Array.from({ length: maxL }, (_, i) => slotHead(`Nomor ${i + 1}`)), ["Keterangan nomor BARU (sumber)"], ...Array.from({ length: maxNB }, (_, i) => slotHead(`NOMOR BARU ${i + 1}`)));
+      const head = ["Siswa", "Kelas", "Agent", "Leader Coach", "Prio", "Kategori", "Status bayar", "Email User", "Tanggal assign", "Log activity", "Nomor baru dari sheet lain (jumlah)", "Talktime terlama (menit)", "Rekomendasi jam telepon", "Dasar rekomendasi"].concat(slotHead("No Siswa"), slotHead("No Ortu"), ...Array.from({ length: maxL }, (_, i) => slotHead(`Nomor ${i + 1}`)), ["Keterangan nomor BARU (sumber)"], ...Array.from({ length: maxNB }, (_, i) => slotHead(`NOMOR BARU ${i + 1}`)));
       const cells = (x) => (x ? [`62${x.n}`, x.dial, x.att14, x.ans, pnStat(x)[0]] : ["", "", "", "", ""]);
       const baruTxt = (sl) => [sl.siswa && sl.siswa.baru ? `No Siswa (${sl.siswa.src})` : "", sl.ortu && sl.ortu.baru ? `No Ortu (${sl.ortu.src})` : sl.ortu && sl.ortu.fix ? `No Ortu (${sl.ortu.fix === "beda" ? "diganti" : "baru"} dari tab NO ORTU)` : "", ...sl.lain.map((x, i) => (x.baru ? `Nomor ${i + 1} (${x.src})` : ""))].filter(Boolean).join("; ");
-      const out = rows.map(({ u, paid }) => { const sl = pnSlots(u); return [u.name, u.kelas, u.agent, u.coach, plTypeLabel(u), u.prio ? plPrioLabel(u.prio) : PL_X, u.catName, paid ? "Sudah paid" : "Belum paid", u.email || "", pnAssign(u), u.llog || "", (u.extra || []).length, Math.round(pnMaxTalk(u) / 6) / 10, plRecText(u), u.rec ? PL_REC_BASIS[u.rec.basis] : ""].concat(cells(sl.siswa), cells(sl.ortu), ...Array.from({ length: maxL }, (_, i) => cells(sl.lain[i])), [baruTxt(sl)], ...Array.from({ length: maxNB }, (_, i) => cells((u.nb || [])[i]))); });
-      const widths = [24, 10, 22, 20, 12, 14, 34, 12, 28, 14, 22, 16, 14, 16, 26].concat(Array(2 + maxL).fill([16, 9, 10, 9, 22]).flat(), [34], Array(maxNB).fill([16, 9, 10, 9, 22]).flat());
+      const out = rows.map(({ u, paid }) => { const sl = pnSlots(u); return [u.name, u.kelas, u.agent, u.coach, u.prio ? plPrioLabel(u.prio) : PL_X, u.catName, paid ? "Sudah paid" : "Belum paid", u.email || "", pnAssign(u), u.llog || "", (u.extra || []).length, Math.round(pnMaxTalk(u) / 6) / 10, plRecText(u), u.rec ? PL_REC_BASIS[u.rec.basis] : ""].concat(cells(sl.siswa), cells(sl.ortu), ...Array.from({ length: maxL }, (_, i) => cells(sl.lain[i])), [baruTxt(sl)], ...Array.from({ length: maxNB }, (_, i) => cells((u.nb || [])[i]))); });
+      const widths = [24, 10, 22, 20, 14, 34, 12, 28, 14, 22, 16, 14, 16, 26].concat(Array(2 + maxL).fill([16, 9, 10, 9, 22]).flat(), [34], Array(maxNB).fill([16, 9, 10, 9, 22]).flat());
       const blob = xlsxBlob("Daftar Nomor", head, out, widths);
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `daftar-nomor-user-${new Date().toISOString().slice(0, 10)}.xlsx`;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -10386,11 +10424,11 @@
     function plExport(list, tag) {
       const sum = (arr, k) => arr.reduce((t, x) => t + x[k], 0);
       const nums = (arr) => arr.map((x) => `0${x.n}`).join(" | ");
-      const head = ["Prio", "Tipe (VO / NON VO 1-3)", "Kategori Prioritas", "Skor indikatif (urutan dalam prio)", "Saran tindakan", "Label tambahan", "Penyesuaian prio", "Band attempt", "Attempt 14 hari (tertinggi per nomor)", "Keterhubungan", "Talktime terlama (detik)", "Talktime total (detik)", "Ngobrol terakhir", "Rekomendasi jam telepon", "Dasar rekomendasi", "Status bayar", "Paket (PAID)", "Tgl payment (PAID)", "Amount (PAID)", "Aktivitas app (4 mgg)", "Minggu aktif app", "Live teaching (4 mgg)", "Kelas live (4 mgg)", "Agent", "Coach", "User", "Email User", "Nama Ortu", "Kategori", "Kelas", "Sekolah", "Kota", "Tgl Assign", "Total Dial", "Total Terhubung (>=2 mnt)", "No Siswa", "Attempt 14hr Siswa", "Terhubung Siswa", "No Ortu", "Attempt 14hr Ortu", "Terhubung Ortu", "Nomor Lain", "Attempt 14hr Lain", "Sumber", "Log", "Hasil Call", "Catatan"];
-      const widths = [7, 28, 14, 48, 30, 22, 16, 12, 18, 14, 14, 14, 14, 16, 26, 12, 20, 14, 14, 10, 14, 10, 24, 22, 26, 30, 24, 18, 8, 22, 16, 14, 10, 12, 16, 10, 10, 16, 10, 10, 22, 10, 12, 24, 18, 30];
+      const head = ["Prio", "Kategori Prioritas", "Skor indikatif (urutan dalam prio)", "Saran tindakan", "Label tambahan", "Penyesuaian prio", "Band attempt", "Attempt 14 hari (tertinggi per nomor)", "Keterhubungan", "Talktime terlama (detik)", "Talktime total (detik)", "Ngobrol terakhir", "Rekomendasi jam telepon", "Dasar rekomendasi", "Status bayar", "Paket (PAID)", "Tgl payment (PAID)", "Amount (PAID)", "Aktivitas app (4 mgg)", "Minggu aktif app", "Live teaching (4 mgg)", "Kelas live (4 mgg)", "Agent", "Coach", "User", "Email User", "Nama Ortu", "Kategori", "Kelas", "Sekolah", "Kota", "Tgl Assign", "Total Dial", "Total Terhubung (>=2 mnt)", "No Siswa", "Attempt 14hr Siswa", "Terhubung Siswa", "No Ortu", "Attempt 14hr Ortu", "Terhubung Ortu", "Nomor Lain", "Attempt 14hr Lain", "Sumber", "Log", "Hasil Call", "Catatan"];
+      const widths = [7, 14, 48, 30, 22, 16, 12, 18, 14, 14, 14, 14, 16, 26, 12, 20, 14, 14, 10, 14, 10, 24, 22, 26, 30, 24, 18, 8, 22, 16, 14, 10, 12, 16, 10, 10, 16, 10, 10, 22, 10, 12, 24, 18, 30];
       const rows = list.map((u) => {
         const S = u.calls.filter((x) => x.role === "Siswa"), O = u.calls.filter((x) => x.role === "Ortu"), L = u.calls.filter((x) => x.role === "Lain");
-        return [u.prio ? plPrioLabel(u.prio) : "", plTypeLabel(u), u.catName, u.prio ? u.score : "", u.prio ? PL_ACTION[u.catId] : "", u.labels.join(", "), u.adj, u.band, u.att, PL_CONN_LABEL[u.connLvl], u.talkMax, u.talkTot, plDay(u.lastTalk), plRecText(u), u.rec ? PL_REC_BASIS[u.rec.basis] : "", u.paid ? "PAID" : "Belum paid", u.paidInfo ? u.paidInfo.paket : "", u.paidInfo ? u.paidInfo.tgl : "", u.paidInfo ? u.paidInfo.amount : "", u.act || "", u.actInfo ? u.actInfo.w : "", u.live || "", u.liveN == null ? "" : u.liveN, u.agent, u.coach, u.name, u.email || "", u.ortuName, u.cat, u.kelas, u.sma, u.kota, u.assign, u.dial, u.conn, nums(S), Math.max(0, ...S.map((x) => x.att14)), sum(S, "conn"), nums(O), Math.max(0, ...O.map((x) => x.att14)), sum(O, "conn"), nums(L), Math.max(0, ...L.map((x) => x.att14)), u.src, u.log, "", ""];
+        return [u.prio ? plPrioLabel(u.prio) : "", u.catName, u.prio ? u.score : "", u.prio ? PL_ACTION[u.catId] : "", u.labels.join(", "), u.adj, u.band, u.att, PL_CONN_LABEL[u.connLvl], u.talkMax, u.talkTot, plDay(u.lastTalk), plRecText(u), u.rec ? PL_REC_BASIS[u.rec.basis] : "", u.paid ? "PAID" : "Belum paid", u.paidInfo ? u.paidInfo.paket : "", u.paidInfo ? u.paidInfo.tgl : "", u.paidInfo ? u.paidInfo.amount : "", u.act || "", u.actInfo ? u.actInfo.w : "", u.live || "", u.liveN == null ? "" : u.liveN, u.agent, u.coach, u.name, u.email || "", u.ortuName, u.cat, u.kelas, u.sma, u.kota, u.assign, u.dial, u.conn, nums(S), Math.max(0, ...S.map((x) => x.att14)), sum(S, "conn"), nums(O), Math.max(0, ...O.map((x) => x.att14)), sum(O, "conn"), nums(L), Math.max(0, ...L.map((x) => x.att14)), u.src, u.log, "", ""];
       });
       const blob = xlsxBlob("Prioritas Leads", head, rows, widths);
       const av = splitFilterValue(plVal("agent"));
